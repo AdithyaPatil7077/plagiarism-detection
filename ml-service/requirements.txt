@@ -2,6 +2,10 @@ flask==3.0.3
 flask-cors==4.0.1
 scikit-learn
 nltk
+transformers
+torch
+sentence-transformers
 PyPDF2==3.0.1
 python-docx==1.1.2
 gunicorn
+pymongo

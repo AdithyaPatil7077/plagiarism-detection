@@ -1,28 +1,56 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Footer from '../components/Footer';
+import ResultPanel from '../components/ResultPanel';
+
+const SAMPLE_REPORT = {
+  total_library_size: 3,
+  matches: [{
+    title: "Introduction to Semantic Plagiarism Detection",
+    overall_score: 0.78,
+    cosine_similarity: 0.64,
+    paraphrase_score: 0.87,
+    flagged_count: 2,
+    summary: "Overall similarity is 78% (TF-IDF: 64%, BERT semantic: 87%) — strong evidence of plagiarism. 2 of 3 segments (67%) flagged.",
+    plagiarized_sentences: [
+      {
+        submitted_sentence: "Neural language models like Sentence-BERT embed sentences as vectors to catch meaning-level copying.",
+        reference_sentence: "Modern natural language processing models use transformer embeddings such as Sentence-BERT to capture semantic meaning.",
+        similarity: 0.86,
+        is_paraphrase: true,
+      },
+      {
+        submitted_sentence: "When synonyms replace original words, cosine similarity between vectors stays high.",
+        reference_sentence: "Even when a writer replaces words with synonyms or restructures clauses, cosine similarity between sentence vectors remains high.",
+        similarity: 0.89,
+        is_paraphrase: true,
+      }
+    ]
+  }]
+};
 
 export default function HomePage({ setPage }) {
+  const [showSample, setShowSample] = useState(false);
+
   return (
     <div className="fade-in" style={{ background: "var(--bg)", minHeight: "100vh" }}>
       {/* Hero Section */}
       <section className="section" style={{ 
         position: "relative", 
         overflow: "hidden", 
-        paddingtop: "120px",
+        paddingTop: "120px",
         paddingBottom: "160px",
         background: "linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%)"
       }}>
         {/* Abstract Background Element */}
         <div style={{ 
           position: "absolute", 
-          top: "-10%", 
+          top: "-15%", 
           right: "-10%", 
-          width: "60%", 
-          height: "80%", 
-          backgroundImage: "url('/c:/Users/Samrudhi/.gemini/antigravity/brain/c4f6b9e6-b47e-4e12-87a6-9d614bb8b0d8/plagscan_hero_bg_1776304437641.png')",
-          backgroundSize: "cover",
-          opacity: 0.15,
-          filter: "blur(60px)",
+          width: "55%", 
+          height: "90%", 
+          background: "radial-gradient(circle, var(--accent) 0%, var(--accent-3) 50%, transparent 70%)",
+          opacity: 0.14,
+          filter: "blur(70px)",
           zIndex: 0,
           borderRadius: "50%"
         }}></div>
@@ -41,7 +69,7 @@ export default function HomePage({ setPage }) {
               fontWeight: 700,
               marginBottom: "24px"
             }}>
-              <span style={{ fontSize: "16px" }}>✨</span> Powered by Advanced AI
+              <span style={{ fontSize: "16px" }}>✨</span> Powered by Sentence-BERT & TF-IDF
             </div>
             
             <h1 className="fade-in-up delay-100" style={{ fontSize: "clamp(48px, 8vw, 72px)", marginBottom: "32px", color: "var(--text)" }}>
@@ -49,14 +77,14 @@ export default function HomePage({ setPage }) {
             </h1>
             
             <p className="fade-in-up delay-200" style={{ fontSize: "20px", color: "var(--text-muted)", marginBottom: "48px", lineHeight: "1.6", maxWidth: "600px" }}>
-              The most advanced plagiarism detection platform for students, researchers, and professionals. Fast, accurate, and completely private.
+              Semantic plagiarism detection for documents, papers, resumes, and text snippets. Fast, accurate, and completely local.
             </p>
             
             <div className="fade-in-up delay-300" style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}>
               <button onClick={() => setPage("scan")} className="btn-primary" style={{ fontSize: "16px", padding: "16px 32px" }}>
                 Start Checking Now
               </button>
-              <button style={{ 
+              <button onClick={() => setShowSample(s => !s)} style={{ 
                 background: "var(--surface)", 
                 border: "1px solid var(--border)", 
                 color: "var(--text)", 
@@ -64,7 +92,7 @@ export default function HomePage({ setPage }) {
                 borderRadius: "var(--radius)", 
                 fontWeight: 700 
               }}>
-                View Sample Report
+                {showSample ? "Hide Sample Report" : "View Sample Report"}
               </button>
             </div>
           </div>
@@ -85,19 +113,27 @@ export default function HomePage({ setPage }) {
             boxShadow: "var(--shadow-xl)"
           }}>
             {[
-              { val: "99.9%", label: "Accuracy Rate" },
-              { val: "2s", label: "Average Scan Time" },
-              { val: "1B+", label: "Sources Indexed" },
-              { val: "50k+", label: "Happy Users" }
+              { val: "BERT + TF-IDF", label: "Hybrid Detection Engine" },
+              { val: "4 Formats", label: "PDF, DOCX, DOC, TXT + Text" },
+              { val: "2 Modes", label: "Library Scan & 1v1 Compare" },
+              { val: "100% Local", label: "Private Self-Hosted Processing" }
             ].map((stat, i) => (
               <div key={i} style={{ textAlign: "center" }}>
-                <div style={{ fontSize: "32px", fontWeight: 800, color: "var(--accent)", marginBottom: "4px" }}>{stat.val}</div>
+                <div style={{ fontSize: "26px", fontWeight: 800, color: "var(--accent)", marginBottom: "6px" }}>{stat.val}</div>
                 <div style={{ fontSize: "14px", color: "var(--text-muted)", fontWeight: 600 }}>{stat.label}</div>
               </div>
             ))}
           </div>
         </div>
       </section>
+
+      {showSample && (
+        <section style={{ paddingTop: "56px" }}>
+          <div className="container">
+            <ResultPanel result={SAMPLE_REPORT} submitted="Sample_Student_Essay.pdf" />
+          </div>
+        </section>
+      )}
 
       {/* Features Section */}
       <section className="section">

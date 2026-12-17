@@ -1,15 +1,36 @@
 import logging
 import os
 import json
-from flask import Flask, request, jsonify
+from flask import Flask, Request, request, jsonify
 from flask_cors import CORS
-from plagiarism_engine import analyze, extract_text, detect_similar_sentences, split_sentences, compute_tfidf_cosine, build_summary
+from plagiarism_engine import (
+    analyze,
+    analyze_library,
+    extract_text,
+    get_embeddings,
+    detect_similar_sentences,
+    split_sentences,
+    compute_tfidf_cosine,
+    build_summary
+)
+from cross_language_engine import (
+    get_cross_language_status,
+    analyze_cross_language_library,
+    analyze_cross_language_pair,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
+class LargeRequest(Request):
+    max_form_memory_size = 100 * 1024 * 1024
+
+
 app = Flask(__name__)
+app.request_class = LargeRequest
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+app.config["MAX_FORM_MEMORY_SIZE"] = 100 * 1024 * 1024
 CORS(app)
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".doc", ".docx"}
@@ -47,6 +68,17 @@ def extract_endpoint():
 
 @app.route("/preprocess", methods=["POST"])
 def preprocess_endpoint():
+    if request.is_json:
+        body = request.get_json(silent=True) or {}
+        text = body.get("text", "")
+        if not text or not isinstance(text, str):
+            return jsonify({"error": "No text provided"}), 400
+        try:
+            return jsonify(get_embeddings(text))
+        except Exception as e:
+            logger.exception("Preprocessing failed")
+            return jsonify({"error": str(e)}), 500
+
     f = request.files.get("file")
     if not f:
         return jsonify({"error": "No file provided"}), 400
@@ -54,13 +86,8 @@ def preprocess_endpoint():
     if err:
         return jsonify({"error": err}), 400
     try:
-        text = extract_text(f._cached_bytes, f.filename)
-        sentences = split_sentences(text)
-        return jsonify({
-            "text":      text,
-            "sentences": sentences,
-            "count":     len(sentences)
-        })
+        data = get_embeddings(extract_text(f._cached_bytes, f.filename))
+        return jsonify(data)
     except Exception as e:
         logger.exception("Preprocessing failed")
         return jsonify({"error": str(e)}), 500
@@ -92,46 +119,55 @@ def analyze_library_endpoint():
     if err:
         return jsonify({"error": err}), 400
 
-    library_docs = request.form.get("library_docs")
-    if not library_docs:
+    library_docs_json = request.form.get("library_docs")
+    if not library_docs_json:
         return jsonify({"matches": [], "total_library_size": 0, "summary": "No library documents provided."})
 
     try:
-        library_docs = json.loads(library_docs)
+        library_docs = json.loads(library_docs_json)
         submitted_text = extract_text(submitted._cached_bytes, submitted.filename)
-        sents_sub = split_sentences(submitted_text)
-
-        matches = []
-        for doc in library_docs:
-            ref_text = doc.get("text", "")
-            if not ref_text.strip():
-                continue
-            cosine_sim, tfidf_score = compute_tfidf_cosine(submitted_text, ref_text)
-            sents_ref = split_sentences(ref_text)
-            flagged, paraphrase_score = detect_similar_sentences(sents_sub, sents_ref)
-            summary = build_summary(cosine_sim, paraphrase_score, len(flagged), len(sents_sub))
-            matches.append({
-                "id":                    doc.get("_id", ""),
-                "title":                 doc.get("title", "Unknown"),
-                "cosine_similarity":     cosine_sim,
-                "tfidf_score":           tfidf_score,
-                "paraphrase_score":      paraphrase_score,
-                "flagged_count":         len(flagged),
-                "plagiarized_sentences": flagged[:10],
-                "summary":               summary,
-            })
-
-        matches.sort(key=lambda x: x["cosine_similarity"], reverse=True)
-
-        return jsonify({
-            "matches":            matches[:10],
-            "total_library_size": len(library_docs),
-            "summary":            f"Checked against {len(library_docs)} documents. Top match: {matches[0]['cosine_similarity']*100:.0f}%" if matches else "No matches found."
-        })
-
+        result = analyze_library(submitted_text, library_docs)
+        return jsonify(result)
     except Exception as e:
         logger.exception("Library analysis failed")
         return jsonify({"error": str(e)}), 500
+
+@app.route("/cross-language/status", methods=["GET"])
+def cross_language_status_endpoint():
+    return jsonify(get_cross_language_status())
+
+
+@app.route("/analyze-cross-language", methods=["POST"])
+def analyze_cross_language_endpoint():
+    submitted = request.files.get("submitted")
+    err = _validate(submitted)
+    if err:
+        return jsonify({"error": err}), 400
+
+    try:
+        submitted_text = extract_text(submitted._cached_bytes, submitted.filename)
+        reference = request.files.get("reference")
+        if reference and reference.filename:
+            ref_err = _validate(reference)
+            if ref_err:
+                return jsonify({"error": ref_err}), 400
+            reference_text = extract_text(reference._cached_bytes, reference.filename)
+            result = analyze_cross_language_pair(submitted_text, reference_text, reference.filename)
+            status = 200 if result.get("model_available", True) else 503
+            return jsonify(result), status
+
+        library_docs_json = request.form.get("library_docs")
+        if not library_docs_json:
+            return jsonify({"matches": [], "total_library_size": 0, "summary": "No library documents provided."})
+
+        library_docs = json.loads(library_docs_json)
+        result = analyze_cross_language_library(submitted_text, library_docs)
+        status = 200 if result.get("model_available", True) else 503
+        return jsonify(result), status
+    except Exception as e:
+        logger.exception("Cross-language analysis failed")
+        return jsonify({"error": str(e)}), 500
+
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))

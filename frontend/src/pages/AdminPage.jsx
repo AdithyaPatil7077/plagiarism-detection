@@ -5,14 +5,21 @@ import { api } from "../utils/api";
 export default function AdminPage() {
   const { token, user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [updating, setUpdating] = useState(null);
 
   const fetchUsers = () => {
     setLoading(true);
-    api.get("/admin/users", token)
-      .then(d => setUsers(d.users || []))
+    Promise.all([
+      api.get("/admin/users", token),
+      api.get("/admin/stats", token).catch(() => null),
+    ])
+      .then(([uData, sData]) => {
+        setUsers(uData.users || []);
+        if (sData) setStats(sData);
+      })
       .catch(e => setError(e.message || "Failed to fetch users"))
       .finally(() => setLoading(false));
   };
@@ -66,6 +73,23 @@ export default function AdminPage() {
         </div>
         <button onClick={fetchUsers} className="btn-secondary" style={{ padding:"8px 16px", fontSize:13 }}>Refresh</button>
       </div>
+
+      {stats && (
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(170px, 1fr))", gap:16, marginBottom:28 }}>
+          {[
+            ["Total Users", stats.totalUsers],
+            ["Total Scans", stats.totalScans],
+            ["High Risk Scans", stats.highRisk],
+            ["Avg Similarity", `${Math.round((stats.avgScore || 0) * 100)}%`],
+            ["Library Docs", stats.totalLib],
+          ].map(([label, val]) => (
+            <div key={label} style={{ background:"var(--surface)", border:"1px solid var(--border)", borderRadius:14, padding:"16px 20px" }}>
+              <div style={{ fontSize:24, fontWeight:800, color:"var(--accent)" }}>{val}</div>
+              <div style={{ fontSize:12, color:"var(--text-muted)", fontWeight:600 }}>{label}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div style={{ padding:16, background:"var(--danger-alpha)", border:"1px solid var(--danger)", borderRadius:8, color:"var(--danger)", marginBottom:24, fontSize:14 }}>

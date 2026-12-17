@@ -42,13 +42,47 @@ router.delete("/users/:id", async (req, res) => {
   } catch (e) { res.status(500).json({ message: e.message }); }
 });
 
+const SAMPLE_LIBRARY_DOCS = [
+  {
+    title: "Introduction to Semantic Plagiarism Detection",
+    fileType: ".txt",
+    text: [
+      "Plagiarism detection systems analyze submitted documents to identify unoriginal text and paraphrased ideas.",
+      "Traditional lexical methods rely on TF-IDF vectorization and n-gram overlap to measure exact word matching.",
+      "Modern natural language processing models use transformer embeddings such as Sentence-BERT to capture semantic meaning.",
+      "Even when a writer replaces words with synonyms or restructures clauses, cosine similarity between sentence vectors remains high.",
+      "Combining lexical TF-IDF scores with neural sentence embeddings provides both speed and strong paraphrase recall."
+    ].join("\n")
+  },
+  {
+    title: "Full-Stack Web Application Architecture Guide",
+    fileType: ".txt",
+    text: [
+      "Modern web applications commonly separate concerns into a React frontend, a Node.js API gateway, and specialized backend microservices.",
+      "Authentication is frequently implemented with JSON Web Tokens and salted password hashing using bcrypt.",
+      "MongoDB stores semi-structured document collections such as user profiles, scan histories, and precomputed embedding vectors.",
+      "Separating heavy machine learning inference into an independent Flask service prevents blocking the Node.js event loop during file uploads."
+    ].join("\n")
+  },
+  {
+    title: "Software Engineer Resume Sample — Web & AI",
+    fileType: ".txt",
+    text: [
+      "Designed and deployed full-stack web applications using React, Express, Node.js, and MongoDB with JWT authentication.",
+      "Built an NLP-based document similarity microservice in Python using Flask, scikit-learn, and Sentence-BERT transformers.",
+      "Optimized batch vector comparison by precomputing sentence embeddings during document ingestion and caching results in MongoDB.",
+      "Collaborated in agile sprints to deliver responsive UI components, RESTful APIs, and automated integration tests."
+    ].join("\n")
+  }
+];
+
 router.get("/stats", async (_, res) => {
   try {
     const [totalUsers, totalScans, highRisk, avgArr, totalLib] = await Promise.all([
       User.countDocuments(),
       ScanRecord.countDocuments(),
-      ScanRecord.countDocuments({ cosine_similarity: { $gte: 0.8 } }),
-      ScanRecord.aggregate([{ $group: { _id: null, avg: { $avg: "$cosine_similarity" } } }]),
+      ScanRecord.countDocuments({ $or: [{ overall_score: { $gte: 0.75 } }, { cosine_similarity: { $gte: 0.8 } }] }),
+      ScanRecord.aggregate([{ $group: { _id: null, avg: { $avg: { $ifNull: ["$overall_score", "$cosine_similarity"] } } } }]),
       LibraryDocument.countDocuments()
     ]);
     res.json({ totalUsers, totalScans, highRisk, avgScore: avgArr[0]?.avg ?? 0, totalLib });
@@ -58,9 +92,46 @@ router.get("/stats", async (_, res) => {
 // Library Management
 router.get("/library", async (_, res) => {
   try {
-    const documents = await LibraryDocument.find().sort({ createdAt: -1 }).select("-text");
+    const documents = await LibraryDocument.find().sort({ createdAt: -1 }).select("-text -embeddings");
     res.json({ documents });
   } catch (e) { res.status(500).json({ message: e.message }); }
+});
+
+router.post("/library/seed-samples", async (req, res) => {
+  try {
+    const ML_URL = process.env.ML_SERVICE_URL || "http://localhost:8000";
+    let added = 0;
+
+    for (const sample of SAMPLE_LIBRARY_DOCS) {
+      const exists = await LibraryDocument.findOne({ title: sample.title });
+      if (exists) continue;
+
+      const preRes = await fetch(`${ML_URL}/preprocess`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: sample.text }),
+      });
+
+      if (!preRes.ok) throw new Error(`ML preprocess failed: ${await preRes.text()}`);
+      const { sentences, embeddings } = await preRes.json();
+
+      await LibraryDocument.create({
+        title: sample.title,
+        text: sample.text,
+        sentences: sentences || [],
+        embeddings: embeddings || [],
+        fileType: sample.fileType,
+        uploadedBy: req.user.id,
+        filename: `sample-${Date.now()}.txt`,
+      });
+      added++;
+    }
+
+    res.json({ message: added > 0 ? `Added ${added} sample document(s)` : "Sample documents already loaded", added });
+  } catch (e) {
+    console.error("Seed samples error:", e);
+    res.status(500).json({ message: e.message });
+  }
 });
 
 router.post("/library/upload", (req, res) => {
@@ -76,8 +147,8 @@ router.post("/library/upload", (req, res) => {
         { method: "POST", body: form, headers: form.getHeaders() });
       
       if (!preRes.ok) throw new Error("Pre-processing failed");
-      const { sentences, embeddings } = await preRes.json();
-      const text = (sentences || []).join(" ");
+      const { text: extractedText, sentences, embeddings } = await preRes.json();
+      const text = extractedText || (sentences || []).join(" ");
 
       const doc = await LibraryDocument.create({
         title: req.body.title || req.file.originalname,
